@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+message MapData {
+  // 头部与版本信息
+  string map_id = 1;
+  string version = 2;
+  int64 timestamp = 3;
+  
+  // 地图元数据
+  MapMeta metadata = 4;
+  
+  // 栅格核心数据
+  bytes grid_data = 5; // 使用 bytes 传输压缩后的栅格数组，极大减小体积
+}
+
+message MapMeta {
+  int32 width = 1;
+  int32 height = 2;
+  double resolution = 3;
+  repeated double origin = 4; // [x, y, yaw]
+}

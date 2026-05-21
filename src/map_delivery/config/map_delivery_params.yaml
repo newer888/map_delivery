@@ -1,0 +1,7 @@
+map_delivery_node:
+  ros__parameters:
+    mqtt_broker_address: "tcp://127.0.0.1:1883"
+    debug: true
+    map_version: "1.0.0"
+    net_card: "wlan0"  # 用于获取MAC地址的网卡名称，默认为wlan0，可以根据实际情况修改
+    device_no: "robot_001"  # 通过获取网卡wlan0的MAC地址来设置唯一的设备编号
