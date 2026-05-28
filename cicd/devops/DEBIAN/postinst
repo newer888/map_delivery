@@ -1,0 +1,27 @@
+#!/bin/bash
+set -e
+
+TARGET_DIR="/user_space/nav/robot_nav/map_delivery"
+
+# 确保目标目录存在
+if ! mkdir -p "$TARGET_DIR"; then
+    echo "错误: 无法创建目录 $TARGET_DIR，请检查权限" >&2
+    exit 1
+fi
+
+cd "$TARGET_DIR"
+
+# Source ROS2 环境
+if [ -f /opt/ros/humble/setup.bash ]; then
+    . /opt/ros/humble/setup.bash
+fi
+export ROS_DOMAIN_ID=119
+# Source 工程内环境
+if [ -f /user_space/nav/robot_nav/map_delivery/install/setup.bash ]; then
+    . /user_space/nav/robot_nav/map_delivery/install/setup.bash
+fi
+
+# 启动 map_delivery 节点（后台运行，日志输出到 /var/log/map_delivery.log）
+nohup ros2 launch map_delivery map_delivery.launch.py > /var/log/map_delivery.log 2>&1 &
+
+exit 0

@@ -1,0 +1,14 @@
+#!/bin/bash
+set -e
+
+# 杀掉所有包含 map_delivery_node 的进程及其子进程
+pids=$(pgrep -f map_delivery_node || true)
+for pid in $pids; do
+    # 先杀子进程
+    pkill -TERM -P "$pid" || true
+    # 再杀主进程
+    kill -TERM "$pid" || true
+done
+
+exit 0
+
