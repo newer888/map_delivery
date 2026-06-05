@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
+#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "map_delivery.pb.h"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -34,8 +35,11 @@ class MapDeliveryNode : public rclcpp::Node {
         std::bind(&MapDeliveryNode::mapCallback, this, std::placeholders::_1));
     pose_subscription_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
         pose_topic_, rclcpp::QoS(10), std::bind(&MapDeliveryNode::poseCallback, this, std::placeholders::_1));
+    // 同时订阅 /amcl_pose 作为备用位姿来源（PoseWithCovarianceStamped 类型），统一推送到 robot_localization_pose
+    amcl_pose_subscription_ = this->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
+        "/amcl_pose", rclcpp::QoS(10), std::bind(&MapDeliveryNode::amclPoseCallback, this, std::placeholders::_1));
 
-    RCLCPP_INFO(this->get_logger(), "Subscribed to /map and %s. MQTT broker: %s, map topic: %s, pose topic: %s",
+    RCLCPP_INFO(this->get_logger(), "Subscribed to /map, %s and /amcl_pose. MQTT broker: %s, map topic: %s, pose topic: %s",
                 pose_topic_.c_str(), mqtt_broker_address_.c_str(), mqtt_topic_.c_str(), mqtt_pose_topic_.c_str());
   }
 
@@ -129,6 +133,10 @@ class MapDeliveryNode : public rclcpp::Node {
       return;
     }
 
+    RCLCPP_INFO(this->get_logger(), "[MAP] frame_id: %s, resolution: %.4f m/px, size: %dx%d, origin: (%.3f, %.3f)",
+                map_msg->header.frame_id.c_str(), map_msg->info.resolution,
+                map_msg->info.width, map_msg->info.height,
+                map_msg->info.origin.position.x, map_msg->info.origin.position.y);
     RCLCPP_INFO(this->get_logger(), "Received map message, forwarding to MQTT topic %s", mqtt_topic_.c_str());
     publishToMqtt(mqtt_topic_, payload);
 
@@ -143,9 +151,37 @@ class MapDeliveryNode : public rclcpp::Node {
                                 static_cast<std::int64_t>(pose_msg->header.stamp.nanosec) / 1000000LL;
     has_pose_ = true;
 
+    RCLCPP_INFO(this->get_logger(), "[POSE] frame_id: %s, position: (%.3f, %.3f, %.3f), orientation: (%.4f, %.4f, %.4f, %.4f)",
+                pose_msg->header.frame_id.c_str(),
+                pose_msg->pose.position.x, pose_msg->pose.position.y, pose_msg->pose.position.z,
+                pose_msg->pose.orientation.x, pose_msg->pose.orientation.y,
+                pose_msg->pose.orientation.z, pose_msg->pose.orientation.w);
+
     if (!has_map_) {
       RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
                            "Received robot pose but map metadata is not available yet.");
+      return;
+    }
+
+    publishRobotPose();
+  }
+
+  void amclPoseCallback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr amcl_msg) {
+    latest_robot_pose_ = amcl_msg->pose.pose;
+    latest_pose_timestamp_ms_ = static_cast<std::int64_t>(amcl_msg->header.stamp.sec) * 1000LL +
+                                static_cast<std::int64_t>(amcl_msg->header.stamp.nanosec) / 1000000LL;
+    has_pose_ = true;
+
+    RCLCPP_INFO(this->get_logger(),
+                "[AMCL_POSE] frame_id: %s, position: (%.3f, %.3f, %.3f), orientation: (%.4f, %.4f, %.4f, %.4f)",
+                amcl_msg->header.frame_id.c_str(),
+                amcl_msg->pose.pose.position.x, amcl_msg->pose.pose.position.y, amcl_msg->pose.pose.position.z,
+                amcl_msg->pose.pose.orientation.x, amcl_msg->pose.pose.orientation.y,
+                amcl_msg->pose.pose.orientation.z, amcl_msg->pose.pose.orientation.w);
+
+    if (!has_map_) {
+      RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                           "Received amcl pose but map metadata is not available yet.");
       return;
     }
 
@@ -211,6 +247,7 @@ class MapDeliveryNode : public rclcpp::Node {
 
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_subscription_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr pose_subscription_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr amcl_pose_subscription_;
   nav_msgs::msg::MapMetaData latest_map_info_;
   geometry_msgs::msg::Pose latest_robot_pose_;
   std::string latest_map_frame_id_;
