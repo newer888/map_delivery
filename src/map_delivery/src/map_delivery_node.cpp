@@ -3,9 +3,11 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include <mqtt/async_client.h>
 #include <nlohmann/json.hpp>
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
@@ -25,7 +27,7 @@ class MapDeliveryNode : public rclcpp::Node {
     mqtt_topic_ = "robot/" + device_no + "/slam/occupancy_grid";
     mqtt_pose_topic_ = "robot/" + device_no + "/slam/robot_localization_pose";
     map_version_ = this->declare_parameter<std::string>("map_version", "1.0.0");
-    mqtt_broker_address_ = this->declare_parameter<std::string>("mqtt_broker_address", "tcp://127.0.0.1:1883");
+    mqtt_broker_address_ = this->declare_parameter<std::string>("mqtt_broker_address", "tcp://0.0.0.0:1883");
     pose_topic_ = this->declare_parameter<std::string>("pose_topic", "/robot_pose");
     debug_ = this->declare_parameter<bool>("debug", true);
 
@@ -41,6 +43,21 @@ class MapDeliveryNode : public rclcpp::Node {
 
     RCLCPP_INFO(this->get_logger(), "Subscribed to /map, %s and /amcl_pose. MQTT broker: %s, map topic: %s, pose topic: %s",
                 pose_topic_.c_str(), mqtt_broker_address_.c_str(), mqtt_topic_.c_str(), mqtt_pose_topic_.c_str());
+
+    // 初始化 paho-mqttpp 异步客户端并连接 MQTT Broker
+    try {
+      const std::string client_id = "map_delivery_" + device_no;
+      mqtt_client_ = std::make_unique<mqtt::async_client>(mqtt_broker_address_, client_id);
+      mqtt::connect_options conn_opts;
+      conn_opts.set_clean_session(false);  // 使用持久会话，配合 retain 消息
+      conn_opts.set_automatic_reconnect(true);  // 自动重连
+      mqtt_client_->connect(conn_opts)->wait();
+      RCLCPP_INFO(this->get_logger(), "Connected to MQTT broker: %s with client_id: %s",
+                  mqtt_broker_address_.c_str(), client_id.c_str());
+    } catch (const mqtt::exception& e) {
+      RCLCPP_ERROR(this->get_logger(), "Failed to connect to MQTT broker %s: %s",
+                   mqtt_broker_address_.c_str(), e.what());
+    }
   }
 
  private:
@@ -239,9 +256,23 @@ class MapDeliveryNode : public rclcpp::Node {
   }
 
   void publishToMqtt(const std::string& topic, const std::string& payload) {
-    if (debug_) {
-      RCLCPP_INFO(this->get_logger(), "MQTT publish placeholder to broker %s, topic %s, payload_size: %zu bytes",
-                  mqtt_broker_address_.c_str(), topic.c_str(), payload.size());
+    if (!mqtt_client_ || !mqtt_client_->is_connected()) {
+      RCLCPP_WARN(this->get_logger(), "MQTT client not connected, skip publishing to topic %s", topic.c_str());
+      return;
+    }
+
+    try {
+      auto msg = mqtt::make_message(topic, payload);
+      msg->set_qos(1);        // QoS 1: 至少一次送达
+      msg->set_retained(true); // retain = true, 使新订阅者能收到最后一条消息
+      mqtt_client_->publish(msg);
+
+      if (debug_) {
+        RCLCPP_INFO(this->get_logger(), "MQTT published to broker %s, topic: %s, payload_size: %zu bytes (retained)",
+                    mqtt_broker_address_.c_str(), topic.c_str(), payload.size());
+      }
+    } catch (const mqtt::exception& e) {
+      RCLCPP_ERROR(this->get_logger(), "Failed to publish MQTT message to topic %s: %s", topic.c_str(), e.what());
     }
   }
 
@@ -261,6 +292,7 @@ class MapDeliveryNode : public rclcpp::Node {
   bool has_pose_{false};
   bool debug_{true};
   std::string device_no = "";  // 通过获取网卡wlan0的MAC地址来设置唯一的设备编号
+  std::unique_ptr<mqtt::async_client> mqtt_client_;  // paho-mqttpp 异步客户端
 };
 
 int main(int argc, char** argv) {

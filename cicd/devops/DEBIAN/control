@@ -1,0 +1,10 @@
+Package: map-delivery
+Version: 1.0.0
+Architecture: arm64
+Maintainer: root <shucker_gzb@163.com>
+Depends: libpaho-mqttpp3-1 (>= 1.2.0), ros-humble-rclcpp, ros-humble-geometry-msgs, ros-humble-nav-msgs
+Section: misc
+Priority: optional
+Description: ROS2 Map Delivery Node
+ Publishes SLAM occupancy grid and robot localization pose
+ to an MQTT broker via paho-mqttpp (with retain flag).

@@ -14,6 +14,7 @@
   <depend>nav_msgs</depend>
   <depend>nlohmann_json3_vendor</depend>
   <depend>protobuf</depend>
+  <depend>paho-mqttpp</depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

@@ -12,6 +12,7 @@ find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(nlohmann_json REQUIRED)
+find_package(PahoMqttCpp REQUIRED)
 
 set(PROTO_FILE ${CMAKE_CURRENT_SOURCE_DIR}/src/map_delivery.proto)
 protobuf_generate_cpp(PROTO_SRCS PROTO_HDRS ${PROTO_FILE})
@@ -22,6 +23,7 @@ target_sources(map_delivery_node PRIVATE ${PROTO_SRCS} ${PROTO_HDRS})
 target_include_directories(map_delivery_node PRIVATE ${Protobuf_INCLUDE_DIRS} ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(map_delivery_node ${Protobuf_LIBRARIES})
 target_link_libraries(map_delivery_node nlohmann_json::nlohmann_json)
+target_link_libraries(map_delivery_node PahoMqttCpp::paho-mqttpp3)
 
 install(TARGETS
   map_delivery_node
